@@ -245,6 +245,55 @@ def test_operator_metal_edges_and_dielectric_average(tmp_path):
     assert [(sl['axis'], sl['hi'], sl['n']) for sl in op.pml] == [(1, 0, 4)]
 
 
+def _bored_block(metal, bore, order='metal, bore', wire=False):
+    """The operator of a metal block (x and y -3..3, z -2..2 on 1 mm cells,
+    priority `metal`) with a dielectric of priority `bore` drawn into it (x and
+    y -1..1, the block's height); their properties are defined in `order`.
+    wire: a metal Curve of priority 0 up the bore's axis."""
+    F = openEMS(NrTS=10, EndCriteria=1e-3)
+    F.SetGaussExcite(5e9, 2e9)
+    F.SetBoundaryCond(['MUR'] * 6)
+    csx = ContinuousStructure()
+    F.SetCSX(csx)
+    g = csx.GetGrid()
+    g.SetDeltaUnit(1e-3)
+    for a in 'xyz':
+        g.SetLines(a, np.arange(-6, 6.01, 1.0))
+    props = {}
+    for name in order.split(', '):
+        props[name] = (csx.AddMetal('block') if name == 'metal' else
+                       csx.AddMaterial('ptfe', epsilon=2.1))
+    props['metal'].AddBox([-3, -3, -2], [3, 3, 2], priority=metal)
+    props['bore'].AddBox([-1, -1, -2], [1, 1, 2], priority=bore)
+    if wire:
+        csx.AddMetal('wire').AddCurve([[0, 0], [0, 0], [-2, 2]], priority=0)
+    return build(F.csx, F.settings())
+
+
+def test_material_above_a_metal_takes_its_edges():
+    """openEMS's rule for the PEC edges (CalcPEC_Range: the property of the
+    highest priority at an edge's centre decides, of equal priorities the one
+    defined first): a dielectric above a metal is a hole in it, one below it is
+    not, and a wire through the hole stays PEC. The edge counts are the ones
+    CSXCAD 0.7's GetPropertyByCoordPriority gives for these models."""
+    n = lambda v: int(round(v + 6))  # the mesh line at v mm
+    solid, bored = [210, 210, 196], [180, 180, 160]
+    op = _bored_block(10, 20)
+    assert op.n_pec == bored
+    assert op.vi[2, n(0), n(0), n(0)] > 0  # on the bore's axis
+    assert op.vi[2, n(1), n(0), n(0)] > 0  # on its wall: the dielectric's
+    assert op.vi[2, n(2), n(2), n(0)] == 0  # in the metal beside it
+    assert _bored_block(10, 5).n_pec == solid
+    # equal priorities: the property defined first
+    assert _bored_block(10, 10).n_pec == solid
+    assert _bored_block(10, 10, 'bore, metal').n_pec == bored
+    assert _bored_block(10, 20, 'bore, metal').n_pec == bored
+    # a wire up the bore: its 4 z edges are PEC under the dielectric
+    op = _bored_block(10, 20, wire=True)
+    assert op.n_pec == [180, 180, 164]
+    assert op.vi[2, n(0), n(0), n(0)] == 0
+
+
 def _load_s11(tmp_path, backend='numpy', fill=None, **el):
     """S11 of a port between two small plates, loaded at their far edge by a
     lumped element (none: open); PEC box. fill(csx): adds a material between the

@@ -964,6 +964,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the machine's cores or its GPU already.
 
 ### Fixed
+- **gfdtd: a material above a metal takes the metal's edges, as in openEMS (2026-11-30).** openEMS makes an edge
+  PEC when the property of the highest priority at its centre, material or metal, is a metal (`CalcPEC_Range`,
+  CSXCAD's `GetPropertyByCoordPriority`; of equal priorities the property defined first). gfdtd laid the metals by
+  their own priorities only, so a dielectric drawn into a metal with a higher priority changed nothing: a
+  clearance hole in a ground plane or a PTFE bore through a nut stayed solid metal and shorted what passed through
+  it (a coaxial feed read 0.0 + 2.3j ohm against openEMS's 50). A wire (a Curve) stays PEC whatever lies over it,
+  as openEMS's `CalcPEC_Curves` has it. The PEC edges now equal CSXCAD 0.7's answer edge for edge on a bored block
+  (a box, a cylinder, a LinPoly; above, below and equal to the metal, in both orders of definition).
 - **`prepare_example` into a relative folder** wrote nothing where asked: a generated board's generator runs inside
   the folder, which then read the relative path from there. The folder is made absolute first.
 - **A closed drawn can's ground plane was lossless with `--sigma`:** the mesh ends at the can's outer faces, and
