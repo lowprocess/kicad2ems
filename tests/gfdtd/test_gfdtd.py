@@ -245,6 +245,37 @@ def test_operator_metal_edges_and_dielectric_average(tmp_path):
     assert [(sl['axis'], sl['hi'], sl['n']) for sl in op.pml] == [(1, 0, 4)]
 
 
+def test_operator_keeps_the_metal_edges():
+    """op.metal_mask: the edges a metal holds, PEC or a conducting sheet, as
+    the node array (3, Nx, Ny, Nz). vi is zero on those of a PML's backing wall
+    too, and not on a sheet's: a check of the model on the grid (which
+    conductors are one piece) needs the metals alone."""
+    F = openEMS(NrTS=10, EndCriteria=1e-3)
+    F.SetGaussExcite(5e9, 2e9)
+    F.SetBoundaryCond(['PML_8'] * 6)
+    csx = ContinuousStructure()
+    F.SetCSX(csx)
+    g = csx.GetGrid()
+    g.SetDeltaUnit(1e-3)
+    for a in 'xyz':
+        g.SetLines(a, np.arange(-16, 16.01, 1.0))
+    csx.AddMetal('block').AddBox([-3, -3, -2], [3, 3, 2], priority=10)
+    csx.AddConductingSheet('sheet', conductivity=5.8e7,
+                           thickness=35e-6).AddBox([5, -2, 0], [7, 2, 0],
+                                                   priority=10)
+    op = build(F.csx, F.settings())
+    m = op.metal_mask
+    assert m.dtype == bool and m.shape == op.vi.shape
+    # the block: 210, 210, 196 edges; the sheet (2 x 4 cells): 10 x, 12 y
+    assert op.n_pec == [210, 210, 196]  # PEC alone
+    assert [int(m[a].sum()) for a in range(3)] == [220, 222, 196]
+    n = lambda v: int(round(v + 16))  # the mesh line at v mm
+    assert m[0, n(5), n(0), n(0)] and op.vi[0, n(5), n(0), n(0)] > 0  # sheet
+    assert not m[0, n(4), n(0), n(0)]  # between the two
+    # the boundary's wall: zero in vi, no metal of the model
+    assert op.vi[1, 0, n(0), n(0)] == 0 and not m[1, 0, n(0), n(0)]
+
+
 def _load_s11(tmp_path, backend='numpy', fill=None, **el):
     """S11 of a port between two small plates, loaded at their far edge by a
     lumped element (none: open); PEC box. fill(csx): adds a material between the
