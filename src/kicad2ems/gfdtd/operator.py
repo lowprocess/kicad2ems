@@ -996,6 +996,7 @@ def _core(csx, fdtd):
     # the edge, -1 for PEC
     pec = np.full((3,) + sh, -np.inf, np.float32)  # (priorities: whole numbers)
     sheet_of = np.full((3,) + sh, -1, np.int32)
+    wire = np.zeros((3,) + sh, bool)  # the edges of Curves
     sheets = []
     for p in props:
         if isinstance(p, (C.Metal, C.ConductingSheet)):
@@ -1018,12 +1019,40 @@ def _core(csx, fdtd):
                     for a, ijk in curve_edges(q, grid):
                         if ijk[a] < sh[a] - 1:
                             pec[(a,) + ijk] = max(pec[(a,) + ijk], q.priority)
+                            wire[(a,) + ijk] = True
                     continue
                 for a in range(3):
                     m = edge_mask(q, a, grid)
                     sheet_of[a][m & (q.priority > pec[a])] = sid
                     np.maximum(pec[a], np.where(m, q.priority, -np.inf),
                                out=pec[a])
+    # openEMS's rule for the PEC edges (CalcPEC_Range): the property of the
+    # highest priority at an edge's centre decides, material or metal (CSXCAD's
+    # GetPropertyByCoordPriority; of equal priorities the property defined
+    # first). So a material above the metal at an edge's midpoint takes the
+    # edge: without it a metal stays solid under a dielectric drawn into it, a
+    # clearance hole in a ground plane or a nut round a PTFE bore (the feed
+    # shorted). A wire (a Curve) stays PEC whatever lies over it, as openEMS's
+    # CalcPEC_Curves has it
+    nth = {id(p): n for n, p in enumerate(props)}
+    for pr, p, q in mats:
+        if isinstance(q, C.Polygon) and not isinstance(q, (C.LinPoly,
+                                                           C.RotPoly)):
+            continue  # flat: no volume
+        for a in range(3):
+            m = (pec[a] > -np.inf) & (pec[a] <= pr) & ~wire[a]
+            if not m.any():
+                continue
+            m &= edge_mask(q, a, grid)
+            tie = m & (pec[a] == pr)
+            if tie.any():  # a metal of this priority defined earlier keeps it
+                for r in props[:nth[id(p)]]:
+                    if isinstance(r, (C.Metal, C.ConductingSheet)):
+                        for t in r.primitives:
+                            if t.priority == pr and not isinstance(t, C.Curve):
+                                m &= ~(tie & edge_mask(t, a, grid))
+            pec[a][m] = -np.inf
+            sheet_of[a][m] = -1
     # lumped elements: parallel R / C into G / C of the edges, parallel L and
     # series RLC as edge branches
     op.par_L, op.series = [], []
