@@ -10,6 +10,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## Unreleased
 
 ### Added
+- **gfdtd: the operator keeps its metal edges, `op.metal_mask` (2026-11-30).** The edges a metal holds, PEC and
+  conducting sheets alike, as a bool array over the nodes (3, Nx, Ny, Nz). For a check of the model on the grid
+  before a run: which conductors are one piece, whether a feed's pin reaches its arm, whether two parts that
+  should be apart have merged on a coarse mesh. `vi == 0` does not say it: it is zero on a PML's or a PEC wall's
+  edges too, and not on a sheet's.
 - **Ferrites, the rest (2026-11-27).**
   - **The bias's full vector and the ferrite's magnetisation, self-consistent** (`core.magnets.field`,
     `magnetisation`). Each charged face's in-plane H from its edges' log terms beside its solid angle: a rectangle

@@ -1088,6 +1088,10 @@ def _core(csx, fdtd):
                                 sheet_of[t][tuple(idx)] = -1
                             pec[t][tuple(idx)] = max(pec[t][tuple(idx)], pr)
     pec_m = pec > -np.inf
+    # the edges a metal holds, PEC and conducting sheets alike, and nothing of
+    # the boundaries: for a check of the model on the grid before a run (which
+    # conductors are one piece)
+    op.metal_mask = pec_m.copy()
     # (openEMS.settings: GFDTD_TIMESTEP too)
     method = str(fdtd.get('timestep_method') or 'auto').lower()
     key = (_core_key(csx, fdtd) if method in ('auto', 'exact', '3',
